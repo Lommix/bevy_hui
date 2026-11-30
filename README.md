@@ -207,6 +207,14 @@ to include them into the upcoming `bevy_hui_widgets` crate.
 I am not the greatest designer. I am actively looking for some really fancy and cool examples, using
 this crate to include in the example crate.
 
+## Benchmarks
+
+Criterion benchmarks live in `crates/bevy_hui/benches`:
+
+```bash
+cargo bench -p bevy_hui --bench template_loading
+```
+
 ## Known limitations and Pitfalls
 
 - Any manual changes to bevy's styling components will be overwritten
