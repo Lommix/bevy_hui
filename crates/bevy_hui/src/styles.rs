@@ -1,22 +1,35 @@
+// ============================================================
+//  Dependencies
+// ============================================================
+
+// Standard
+use std::time::Duration;
+
+// Internal
+#[cfg(feature = "picking")]
+use crate::build::InteractionObverser;
 use crate::{
     animation::{AnimationDirection, Atlas},
     data::{FontReference, StyleAttr},
 };
-#[cfg(feature = "picking")]
-use crate::build::InteractionObverser;
-use bevy::{
-    ecs::{query::QueryEntityError, system::SystemParam},
-    prelude::*,
-    text::{LetterSpacing, LineHeight},
-    ui::widget::NodeImageMode,
-};
+
+// External
+use bevy::ecs::query::QueryEntityError;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::text::{LetterSpacing, LineHeight};
 #[cfg(feature = "picking")]
 use bevy::ui::Pressed;
-#[cfg(feature = "picking")]
-use bevy_picking::hover::Hovered;
+use bevy::ui::widget::NodeImageMode;
+
 #[cfg(feature = "picking")]
 use bevy_picking::Pickable;
-use std::time::Duration;
+#[cfg(feature = "picking")]
+use bevy_picking::hover::Hovered;
+
+// ============================================================
+//  Definitions
+// ============================================================
 
 pub struct TransitionPlugin;
 impl Plugin for TransitionPlugin {
@@ -65,15 +78,19 @@ impl InteractionTimer {
     }
 
     pub fn forward(&mut self, delta: Duration) {
-        self.elapsed = self
-            .elapsed
-            .checked_add(delta)
-            .map(|d| d.min(self.max))
-            .unwrap_or(self.elapsed);
+        if self.elapsed < self.max {
+            self.elapsed = self
+                .elapsed
+                .checked_add(delta)
+                .map(|d| d.min(self.max))
+                .unwrap_or(self.elapsed);
+        }
     }
 
     pub fn backward(&mut self, delta: Duration) {
-        self.elapsed = self.elapsed.checked_sub(delta).unwrap_or(Duration::ZERO);
+        if !self.elapsed.is_zero() {
+            self.elapsed = self.elapsed.checked_sub(delta).unwrap_or(Duration::ZERO);
+        }
     }
 }
 
@@ -98,8 +115,16 @@ fn continues_interaction_checking(
                 if let (Ok(mut htimer), Ok(mut ptimer)) =
                     (hovers.get_mut(*sub), presseds.get_mut(*sub))
                 {
-                    ptimer.forward(time.delta());
-                    htimer.forward(time.delta());
+                    let press_before = ptimer.fraction();
+                    ptimer.bypass_change_detection().forward(time.delta());
+                    if ptimer.fraction() != press_before {
+                        ptimer.set_changed();
+                    }
+                    let hover_before = htimer.fraction();
+                    htimer.bypass_change_detection().forward(time.delta());
+                    if htimer.fraction() != hover_before {
+                        htimer.set_changed();
+                    }
                 } else {
                     warn!("non interacting node obsering `{sub}`")
                 }
@@ -110,8 +135,16 @@ fn continues_interaction_checking(
                 if let (Ok(mut htimer), Ok(mut ptimer)) =
                     (hovers.get_mut(*sub), presseds.get_mut(*sub))
                 {
-                    ptimer.backward(time.delta());
-                    htimer.forward(time.delta());
+                    let press_before = ptimer.fraction();
+                    ptimer.bypass_change_detection().backward(time.delta());
+                    if ptimer.fraction() != press_before {
+                        ptimer.set_changed();
+                    }
+                    let hover_before = htimer.fraction();
+                    htimer.bypass_change_detection().forward(time.delta());
+                    if htimer.fraction() != hover_before {
+                        htimer.set_changed();
+                    }
                 } else {
                     warn!("non interacting node obsering `{sub}`")
                 }
@@ -122,8 +155,16 @@ fn continues_interaction_checking(
                 if let (Ok(mut htimer), Ok(mut ptimer)) =
                     (hovers.get_mut(*sub), presseds.get_mut(*sub))
                 {
-                    ptimer.backward(time.delta());
-                    htimer.backward(time.delta());
+                    let press_before = ptimer.fraction();
+                    ptimer.bypass_change_detection().backward(time.delta());
+                    if ptimer.fraction() != press_before {
+                        ptimer.set_changed();
+                    }
+                    let hover_before = htimer.fraction();
+                    htimer.bypass_change_detection().backward(time.delta());
+                    if htimer.fraction() != hover_before {
+                        htimer.set_changed();
+                    }
                 } else {
                     warn!("non interacting node obsering `{sub}`")
                 }
@@ -157,11 +198,15 @@ impl<'w, 's> UiStyleQuery<'w, 's> {
         server: &AssetServer,
     ) {
         _ = self.node.get_mut(entity).map(|mut node| {
-            node.clone_from(&computed.node);
+            if *node != computed.node {
+                node.clone_from(&computed.node);
+            }
         });
 
         _ = self.image.get_mut(entity).map(|mut image| {
-            image.color = computed.image_color;
+            if image.color != computed.image_color {
+                image.color = computed.image_color;
+            }
         });
 
         _ = self.text_fonts.get_mut(entity).map(|mut font| {
@@ -187,11 +232,16 @@ impl<'w, 's> UiStyleQuery<'w, 's> {
         });
 
         _ = self.text_colors.get_mut(entity).map(|mut color| {
-            **color = computed.font_color;
+            if **color != computed.font_color {
+                **color = computed.font_color;
+            }
         });
 
         if let Some(line_height) = computed.line_height {
-            _ = self.line_heights.get_mut(entity).map(|mut lh| *lh = line_height);
+            _ = self
+                .line_heights
+                .get_mut(entity)
+                .map(|mut lh| *lh = line_height);
         }
 
         if let Some(letter_spacing) = computed.letter_spacing {
@@ -202,11 +252,15 @@ impl<'w, 's> UiStyleQuery<'w, 's> {
         }
 
         _ = self.background.get_mut(entity).map(|mut background| {
-            background.0 = computed.background;
+            if background.0 != computed.background {
+                background.0 = computed.background;
+            }
         });
 
         _ = self.node.get_mut(entity).map(|mut node| {
-            node.border_radius = computed.border_radius;
+            if node.border_radius != computed.border_radius {
+                node.border_radius = computed.border_radius;
+            }
         });
 
         if let Some(computed_shadow) = computed.text_shadow.as_ref() {
@@ -305,12 +359,28 @@ impl<'w, 's> UiStyleQuery<'w, 's> {
             StyleAttr::BorderRadius(radius) => {
                 _ = self.node.get_mut(entity).map(|mut node| {
                     node.border_radius.top_left = CornerRadius::new(
-                        lerp_val(&computed.border_radius.top_left.x, &radius.top_left.x, ratio),
-                        lerp_val(&computed.border_radius.top_left.y, &radius.top_left.y, ratio),
+                        lerp_val(
+                            &computed.border_radius.top_left.x,
+                            &radius.top_left.x,
+                            ratio,
+                        ),
+                        lerp_val(
+                            &computed.border_radius.top_left.y,
+                            &radius.top_left.y,
+                            ratio,
+                        ),
                     );
                     node.border_radius.top_right = CornerRadius::new(
-                        lerp_val(&computed.border_radius.top_right.x, &radius.top_right.x, ratio),
-                        lerp_val(&computed.border_radius.top_right.y, &radius.top_right.y, ratio),
+                        lerp_val(
+                            &computed.border_radius.top_right.x,
+                            &radius.top_right.x,
+                            ratio,
+                        ),
+                        lerp_val(
+                            &computed.border_radius.top_right.y,
+                            &radius.top_right.y,
+                            ratio,
+                        ),
                     );
                     node.border_radius.bottom_right = CornerRadius::new(
                         lerp_val(
