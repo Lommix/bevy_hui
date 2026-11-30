@@ -15,7 +15,7 @@ use bevy::ui::{
     AlignContent, AlignItems, AlignSelf, BorderRadius, CornerRadius, Display, FlexDirection,
     FlexWrap, GlobalZIndex, GridAutoFlow, GridPlacement, GridTrack, JustifyContent, JustifyItems,
     JustifySelf, MaxTrackSizingFunction, MinTrackSizingFunction, Outline, Overflow, OverflowAxis,
-    VisualBox, OverflowClipMargin, PositionType, RepeatedGridTrack, ZIndex,
+    OverflowClipMargin, PositionType, RepeatedGridTrack, VisualBox, ZIndex,
 };
 use bevy::{
     color::Color,
@@ -310,7 +310,10 @@ where
     many0(map(
         tuple((
             preceded(multispace0, parse_prefix0),
-            terminated(take_identifier_starting_with_letter, tag("=")),
+            terminated(
+                take_identifier_starting_with_letter,
+                delimited(multispace0, tag("="), multispace0),
+            ),
             delimited(tag("\""), is_not("\""), tag("\"")),
         )),
         |(prefix, key, value)| XmlAttr { prefix, key, value },
@@ -1657,8 +1660,12 @@ where
             multispace0,
             alt((
                 map(tag("auto"), |_| Val::Auto),
-                map(tuple((parse_unit_float, tag("em"))), |(val, _)| Val::Em(val)),
-                map(tuple((parse_unit_float, tag("rem"))), |(val, _)| Val::Rem(val)),
+                map(tuple((parse_unit_float, tag("em"))), |(val, _)| {
+                    Val::Em(val)
+                }),
+                map(tuple((parse_unit_float, tag("rem"))), |(val, _)| {
+                    Val::Rem(val)
+                }),
                 map(tag("0"), |_| Val::Px(0.)),
                 map(tuple((float, tag("px"))), |(val, _)| Val::Px(val)),
                 map(tuple((float, tag("%"))), |(val, _)| Val::Percent(val)),
@@ -2132,9 +2139,7 @@ mod tests {
             MinTrackSizingFunction::Rem(1.),
             MaxTrackSizingFunction::Em(10.),
         ))];
-        match many0(parse_grid_track_repeated::<nom::error::Error<_>>)(
-            b"minmax(1rem, 10em) auto",
-        ) {
+        match many0(parse_grid_track_repeated::<nom::error::Error<_>>)(b"minmax(1rem, 10em) auto") {
             Ok((_rem, grid)) => assert_eq!(expected, grid),
             Err(_err) => {
                 assert!(false, "");
@@ -2292,6 +2297,7 @@ mod tests {
 
     #[test_case(r#"    pressed:background="fsdfsf"  pressed:background="fsdfsf"  <!-- test -->    pressed:background="fsdfsf" \n"#)]
     #[test_case(r#"pressed:background="fsdfsf"#)]
+    #[test_case(r#"active   =   "hello""#)]
     fn test_parse_xml_attr(input: &str) {
         let (_, _attr) = parse_xml_attr::<nom::error::Error<_>>(input.as_bytes())
             .map_err(|err| err.map_input(|i| std::str::from_utf8(i).unwrap()))
